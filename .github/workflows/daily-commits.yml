@@ -1,0 +1,53 @@
+name: Daily commits
+
+on:
+  schedule:
+    - cron: '17 1 * * *' # 每天 01:17 UTC = 北京时间 09:17
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同一时间只跑一个实例，避免多次运行互相抢推送
+concurrency:
+  group: daily-commits
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Create and push empty commits
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "tommcatark"
+          git config user.email "127186358+tommcatark@users.noreply.github.com"
+
+          count=$((RANDOM % 30 + 8))
+          echo "本次将创建 ${count} 个空提交"
+
+          for ((i = 1; i <= count; i++)); do
+            git commit --allow-empty -m "chore: daily commit $i/$count"
+          done
+
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "push 成功（第 ${attempt} 次尝试）"
+              exit 0
+            fi
+            echo "push 失败，第 ${attempt} 次重试前先同步远端 main"
+            git pull --rebase --autostash origin main
+            sleep $((attempt * 5))
+          done
+
+          echo "::error::push 连续 3 次失败，放弃本次运行"
+          exit 1
